@@ -9,7 +9,12 @@ command -v python3 >/dev/null || { echo "python3 fehlt" >&2; exit 1; }
 
 id joinbot >/dev/null 2>&1 || useradd --system --home-dir /opt/joinbot --shell /usr/sbin/nologin joinbot
 install -d /opt/joinbot
-install -m 755 joinbot.py update-bnetza.sh /opt/joinbot/
+if [ "$(pwd -P)" = "$(cd /opt/joinbot && pwd -P)" ]; then
+    # Das Repo liegt selbst in /opt/joinbot, es gibt nichts zu kopieren
+    chmod 755 joinbot.py update-bnetza.sh
+else
+    install -m 755 joinbot.py update-bnetza.sh /opt/joinbot/
+fi
 install -d -o joinbot -g joinbot /var/lib/joinbot
 
 if [ ! -e /etc/joinbot.conf ]; then
