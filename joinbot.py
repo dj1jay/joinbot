@@ -153,8 +153,9 @@ class CallList:
             self.error = ""
             log.info("%s: %d Rufzeichen geladen", self.label, len(self.calls))
         except (OSError, ValueError) as e:
+            if str(e) != self.error:            # nicht bei jedem Durchlauf erneut melden
+                log.warning("%s: %s nicht lesbar: %s", self.label, self.source, e)
             self.error = str(e)
-            log.warning("%s: %s nicht lesbar: %s", self.label, self.source, e)
             if self.is_url:
                 self.next_try = now + min(self.refresh, 600)
                 if not self.calls and self.cache and os.path.exists(self.cache):

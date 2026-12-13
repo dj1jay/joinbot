@@ -366,6 +366,15 @@ class ListTest(Base):
         self.assertTrue(fresh.usable)
         self.assertTrue(fresh.error)
 
+    def test_missing_file_is_reported_once(self):
+        lst = jb.CallList("X", os.path.join(self.tmp.name, "fehlt.txt"))
+        with self.assertLogs("joinbot", "WARNING") as logs:
+            lst.update()
+            lst.update()
+            lst.update()
+        self.assertEqual(len(logs.output), 1)
+        self.assertFalse(lst.usable)
+
     def test_file_reloads_on_change(self):
         path = os.path.join(self.tmp.name, "l.txt")
         with open(path, "w") as fh:
