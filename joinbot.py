@@ -349,9 +349,12 @@ def load_groups(cfg: configparser.ConfigParser, fetch=http_get) -> List[Group]:
         sec = cfg[section]
         chat = sec.get("chat", "").strip()
         admin = sec.get("admin_chat", "").strip() or cfg.get("telegram", "admin_chat").strip()
-        if not chat or not admin:
-            raise ValueError(f"[{section}]: 'chat' und 'admin_chat' werden gebraucht")
-        if not re.fullmatch(r"-?\d+", admin):
+        if not chat:
+            raise ValueError(f"[{section}]: 'chat' fehlt")
+        if not admin:
+            log.warning("[%s]: admin_chat fehlt noch. Anfragen bleiben liegen, bis die ID "
+                        "eingetragen ist (/id in der Admin-Gruppe)", section)
+        elif not re.fullmatch(r"-?\d+", admin):
             raise ValueError(f"[{section}]: admin_chat muss die numerische Chat-ID sein (/id)")
         name = sec.get("name", "").strip() or chat
         src = sec.get("list", "").strip()
@@ -439,6 +442,9 @@ class JoinBot:
         group = self.group_for_chat(req["chat"])
         if not group:
             log.info("Beitrittsanfrage für unbekannten Chat %s ignoriert", req["chat"].get("id"))
+            return
+        if not group.admin_chat:
+            log.error("%s: Anfrage bleibt liegen, admin_chat ist nicht eingetragen", group.name)
             return
         user = req["from"]
         key = self.app_key(user["id"], req["chat"]["id"])

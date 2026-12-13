@@ -75,11 +75,10 @@ sudo ./install.sh
 systemd-Unit an. Danach:
 
 1. Token in `/etc/joinbot.env` eintragen: `JOINBOT_TOKEN=123456:ABC...`
-2. `admin_chat` in `/etc/joinbot.conf` eintragen (siehe oben, `/id`). Solange
-   die ID noch fehlt, startet der Bot nicht. Um sie herauszufinden, kann man
-   vorübergehend irgendeine Zahl eintragen, den Bot starten und in der
-   Admin-Gruppe `/id` schreiben.
-3. Starten und ins Log schauen:
+2. Starten und ins Log schauen (Befehle unten).
+3. In der Admin-Gruppe `/id` schreiben, die Zahl als `admin_chat` in
+   `/etc/joinbot.conf` eintragen und `sudo systemctl restart joinbot`.
+   Solange die ID fehlt, lässt der Bot Anfragen unbearbeitet liegen.
 
 ```bash
 sudo systemctl enable --now joinbot

@@ -378,6 +378,14 @@ class ListTest(Base):
         lst.update()
         self.assertIsNotNone(lst.lookup("DL2DEF"))
 
+    def test_missing_admin_chat_leaves_requests_pending(self):
+        bot, api = make_bot(self.tmp.name, telegram__admin_chat="")
+        join(bot)
+        self.assertEqual(api.calls, [])
+        bot.handle_update({"message": {"chat": {"id": ADMIN, "type": "supergroup"},
+                                       "from": {"id": 7}, "text": "/id"}})
+        self.assertIn(str(ADMIN), api.sent(ADMIN)[0]["text"])
+
     def test_admin_chat_must_be_numeric(self):
         cfg = configparser.ConfigParser(interpolation=None)
         cfg.read_dict(jb.DEFAULTS)
