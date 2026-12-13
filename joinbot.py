@@ -486,7 +486,7 @@ class JoinBot:
             f"Hallo {esc(app['first_name'])}! 👋\n"
             f"Du möchtest der Gruppe <b>{esc(group.name)}</b> beitreten. Bevor dich ein Admin "
             f"freischaltet, brauchen wir ein paar Angaben. Es sind {len(FIELDS)} kurze Fragen, "
-            f"antworte einfach hier im Chat. Mit /abbrechen ziehst du die Anfrage zurück.\n\n"
+            f"antworte einfach hier im Chat. Mit /abbrechen kannst du jederzeit aufhören.\n\n"
             + self.question(0))
         if sent is None:
             app["answers"] = {}
@@ -511,12 +511,27 @@ class JoinBot:
         if cmd in ("/abbrechen", "/cancel"):
             apps = [a for a in self.user_apps(user_id) if a["state"] in ("asking", "queued")]
             if not apps:
-                self.send(chat_id, "Es gibt keine offene Abfrage, die du abbrechen könntest.")
+                self.send(chat_id, "Es gibt gerade keine laufende Abfrage.")
                 return
+            # Die Anfrage bei Telegram bleibt bestehen: nach einer Ablehnung lässt
+            # Telegram keine neue Anfrage für die Gruppe zu.
             for app in apps:
-                self.finish(app, approve=False, by="Nutzer (zurückgezogen)", notify=False)
-            self.send(chat_id, "Deine Anfrage wurde zurückgezogen.")
+                app["state"] = "paused"
+            self.send(chat_id, "Abgebrochen. Falls du es dir anders überlegst, schreib hier "
+                               "einfach /start, dann geht es von vorn los.")
             self.store.save()
+            return
+
+        paused = self.user_apps(user_id, "paused")
+        if not asking and paused:
+            if cmd == "/start":
+                for app in paused[1:]:
+                    app["state"] = "queued"
+                self.start_dialog(paused[0])
+                self.store.save()
+            else:
+                self.send(chat_id, "Deine Beitrittsanfrage ruht. Schreib /start, um die Fragen "
+                                   "zu beantworten.")
             return
 
         if not asking:
@@ -773,7 +788,8 @@ class JoinBot:
                 self.send(chat_id, "Keine offenen Anfragen.")
                 return
             state = {"asking": "beantwortet gerade die Fragen", "queued": "wartet",
-                     "review": "wartet auf eure Entscheidung"}
+                     "review": "wartet auf eure Entscheidung",
+                     "paused": "abgebrochen oder nicht geantwortet, kann mit /start neu beginnen"}
             lines = []
             for a in apps:
                 g = self.group_by_key(a["group"])
@@ -800,13 +816,13 @@ class JoinBot:
         now = self.now()
         changed = False
         for app in list(self.store.apps.values()):
-            if app["state"] in ("asking", "queued") and now - app["created"] > self.timeout:
+            if app["state"] == "asking" and now - app.get("started", app["created"]) > self.timeout:
                 group = self.group_by_key(app["group"])
-                self.finish(app, approve=False, by="Zeitablauf", notify=False)
+                app["state"] = "paused"
                 self.send(app["user_chat_id"],
-                          f"Deine Beitrittsanfrage für <b>{esc(group.name if group else '?')}</b> "
-                          f"wurde geschlossen, weil die Fragen nicht beantwortet wurden. Du kannst "
-                          f"jederzeit eine neue Anfrage stellen.")
+                          f"Die Fragen zu deiner Beitrittsanfrage für "
+                          f"<b>{esc(group.name if group else '?')}</b> sind noch offen. "
+                          f"Schreib /start, wenn du sie beantworten möchtest.")
                 self.start_next(app["user_id"])
                 changed = True
         if changed:

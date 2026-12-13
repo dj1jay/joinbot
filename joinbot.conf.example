@@ -14,8 +14,8 @@ admin_chat =
 state_file = /var/lib/joinbot/state.json
 
 [dialog]
-# Wer die Fragen nach N Stunden nicht beantwortet hat, wird abgelehnt
-# (er kann jederzeit neu anfragen).
+# Wer die Fragen nach N Stunden nicht beantwortet hat, bekommt einen Hinweis
+# und kann sie später mit /start neu beginnen. Abgelehnt wird dabei niemand.
 timeout_hours = 24
 # "kein" als Antwort auf die Rufzeichen-Frage zulassen (SWLs, Prüflinge).
 # Die Anfrage geht dann mit Warnhinweis an die Admins.

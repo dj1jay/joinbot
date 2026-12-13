@@ -242,23 +242,52 @@ class FlowTest(Base):
         self.assertIn("nicht angeschrieben", api.sent(ADMIN)[0]["text"])
         self.assertIn("reply_markup", api.sent(ADMIN)[0])
 
-    def test_cancel(self):
+    def test_cancel_keeps_request_and_can_restart(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot)
+        say(bot, "Max")
+        say(bot, "/abbrechen")
+        self.assertNotIn("declineChatJoinRequest", api.methods())
+        self.assertIn("/start", api.sent(42)[-1]["text"])
+        say(bot, "hallo?")
+        self.assertIn("ruht", api.sent(42)[-1]["text"])
+        say(bot, "/start")
+        self.assertIn("1/4", api.sent(42)[-1]["text"])
+        answer_all(bot)
+        click(bot, f"ok:42:{FUNKNETZ}")
+        self.assertIn("approveChatJoinRequest", api.methods())
+
+    def test_cancel_with_two_groups_restarts_both(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot)
+        join(bot, chat_id=SVXCUBE, username="svxcube")
+        say(bot, "/abbrechen")
+        say(bot, "/start")
+        answer_all(bot)
+        answer_all(bot)
+        self.assertEqual(len(api.sent(ADMIN)), 2)
+
+    def test_new_request_after_cancel_starts_fresh(self):
         bot, api = make_bot(self.tmp.name)
         join(bot)
         say(bot, "/abbrechen")
-        self.assertIn("declineChatJoinRequest", api.methods())
-        self.assertEqual(bot.store.apps, {})
+        join(bot)
+        self.assertIn("1/4", api.sent(42)[-1]["text"])
+        self.assertEqual(len(bot.store.apps), 1)
 
-    def test_timeout(self):
+    def test_timeout_pauses_instead_of_declining(self):
         bot, api = make_bot(self.tmp.name)
         join(bot)
         bot.clock += 23 * 3600
         bot.tick()
-        self.assertNotIn("declineChatJoinRequest", api.methods())
+        self.assertEqual(bot.store.apps[f"42:{FUNKNETZ}"]["state"], "asking")
         bot.clock += 2 * 3600
         bot.tick()
-        self.assertIn("declineChatJoinRequest", api.methods())
-        self.assertIn("geschlossen", api.sent(42)[-1]["text"])
+        self.assertNotIn("declineChatJoinRequest", api.methods())
+        self.assertEqual(bot.store.apps[f"42:{FUNKNETZ}"]["state"], "paused")
+        say(bot, "/start")
+        bot.tick()                                   # die Frist beginnt neu
+        self.assertEqual(bot.store.apps[f"42:{FUNKNETZ}"]["state"], "asking")
 
     def test_review_does_not_time_out(self):
         bot, api = make_bot(self.tmp.name)

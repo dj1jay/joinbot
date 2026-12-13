@@ -37,8 +37,9 @@ der Karte steht danach, wer wann entschieden hat.
 - Der Bot warnt, wenn ein Rufzeichen in derselben Gruppe schon von einem
   anderen Telegram-Konto benutzt wurde oder derselbe Nutzer schon einmal
   abgelehnt wurde.
-- Wer die Fragen nicht innerhalb von 24 Stunden beantwortet, wird abgelehnt
-  und kann neu anfragen. Mit `/abbrechen` zieht man die Anfrage selbst zurück.
+- Abgelehnt wird nur durch einen Admin. Wer mit `/abbrechen` aufhört oder
+  24 Stunden nicht antwortet, kann die Fragen jederzeit mit `/start` neu
+  beginnen. (Nach einer Ablehnung lässt Telegram keine neue Anfrage zu.)
 - Entscheidet ein Admin direkt in Telegram am Bot vorbei, schließt der Bot die
   Karte.
 
@@ -112,7 +113,7 @@ In der Admin-Gruppe:
 - `/status` zeigt Gruppen und den Stand der Listen
 - `/id` zeigt die Chat-ID (geht in jeder Gruppe)
 
-Im Privat-Chat mit dem Bot: `/abbrechen` zieht die eigene Anfrage zurück.
+Im Privat-Chat mit dem Bot: `/abbrechen` bricht die Fragen ab, `/start` beginnt sie neu.
 
 ## Tests
 
