@@ -423,6 +423,52 @@ class JoinBot:
     def stamp(self) -> str:
         return datetime.fromtimestamp(self.now()).strftime("%d.%m.%Y %H:%M")
 
+    @staticmethod
+    def who(app: dict) -> str:
+        text = f'<a href="tg://user?id={app["user_id"]}">{esc(app["tg_name"] or "?")}</a>'
+        if app.get("username"):
+            text += f" (@{esc(app['username'])})"
+        return f"👤 {text}, ID <code>{app['user_id']}</code>"
+
+    @staticmethod
+    def buttons(app: dict) -> dict:
+        return {"inline_keyboard": [[
+            {"text": "✅ Freischalten", "callback_data": f"ok:{app['user_id']}:{app['chat_id']}"},
+            {"text": "❌ Ablehnen", "callback_data": f"no:{app['user_id']}:{app['chat_id']}"},
+        ]]}
+
+    def drop_admin_msg(self, app: dict) -> None:
+        msg = app.pop("admin_msg", None)
+        if msg:
+            try:
+                self.api.call("deleteMessage", chat_id=msg[0], message_id=msg[1])
+            except (TelegramError, OSError) as e:
+                log.debug("Admin-Nachricht nicht löschbar: %s", e)
+
+    def notice(self, app: dict, status: str, decide: bool = False) -> None:
+        """Hält die Admins über eine Anfrage auf dem Laufenden, zu der es noch
+        keine Antworten gibt. Mit decide=True bekommt die Nachricht die Knöpfe."""
+        group = self.group_by_key(app["group"])
+        if not group or not group.admin_chat:
+            return
+        text = f"⏳ <b>Beitrittsanfrage {esc(group.name)}</b>\n{self.who(app)}\n\n{status}"
+        if app.get("bio"):
+            text += f"\n<b>Telegram-Bio:</b> {esc(app['bio'])}"
+        app["card"] = text
+        markup = self.buttons(app) if decide else None
+        try:
+            if app.get("admin_msg"):
+                self.api.call("editMessageText", chat_id=app["admin_msg"][0],
+                              message_id=app["admin_msg"][1], text=text, parse_mode="HTML",
+                              link_preview_options={"is_disabled": True}, reply_markup=markup)
+                return
+        except (TelegramError, OSError) as e:
+            log.warning("Admin-Hinweis nicht änderbar: %s", e)
+            return
+        sent = self.send(int(group.admin_chat), text, reply_markup=markup)
+        if sent:
+            app["admin_msg"] = [int(group.admin_chat), sent["message_id"]]
+
     # ---------- Eingang ----------
 
     def handle_update(self, upd: dict) -> None:
@@ -452,6 +498,8 @@ class JoinBot:
         old = self.store.apps.get(key)
         if old and old["state"] == "review":
             return                                      # liegt schon bei den Admins
+        if old:
+            self.drop_admin_msg(old)
         app = {
             "user_id": user["id"],
             "chat_id": req["chat"]["id"],
@@ -478,6 +526,8 @@ class JoinBot:
                       f"beantwortet sind, geht es damit weiter.")
         else:
             self.start_dialog(app)
+        if app["state"] != "review":
+            self.notice(app, "Der Bot hat die Fragen gestellt, die Antworten stehen noch aus.")
         self.store.save()
 
     def start_dialog(self, app: dict) -> None:
@@ -521,6 +571,8 @@ class JoinBot:
             # Telegram keine neue Anfrage für die Gruppe zu.
             for app in apps:
                 app["state"] = "paused"
+                self.notice(app, "⚠️ Hat die Fragen abgebrochen. Ihr könnt trotzdem entscheiden, "
+                                 "oder der Nutzer beginnt mit /start neu.", decide=True)
             self.send(chat_id, "Abgebrochen. Falls du es dir anders überlegst, schreib hier "
                                "einfach /start, dann geht es von vorn los.")
             self.store.save()
@@ -532,6 +584,9 @@ class JoinBot:
                 for app in paused[1:]:
                     app["state"] = "queued"
                 self.start_dialog(paused[0])
+                for app in paused:
+                    if app["state"] != "review":
+                        self.notice(app, "Der Nutzer beantwortet die Fragen jetzt doch.")
                 self.store.save()
             else:
                 self.send(chat_id, "Deine Beitrittsanfrage ruht. Schreib /start, um die Fragen "
@@ -624,11 +679,7 @@ class JoinBot:
         group = self.group_by_key(app["group"])
         ans = app["answers"]
         call = ans.get("rufzeichen", "")
-        who = f'<a href="tg://user?id={app["user_id"]}">{esc(app["tg_name"] or "?")}</a>'
-        if app.get("username"):
-            who += f" (@{esc(app['username'])})"
-        lines = [f"🆕 <b>Beitrittsanfrage {esc(group.name)}</b>",
-                 f"👤 {who}, ID <code>{app['user_id']}</code>", ""]
+        lines = [f"🆕 <b>Beitrittsanfrage {esc(group.name)}</b>", self.who(app), ""]
         if note:
             lines.append(note)
         for field, _ in FIELDS:
@@ -656,10 +707,8 @@ class JoinBot:
 
         app["state"] = "review"
         app["card"] = "\n".join(lines)
-        markup = None if auto else {"inline_keyboard": [[
-            {"text": "✅ Freischalten", "callback_data": f"ok:{app['user_id']}:{app['chat_id']}"},
-            {"text": "❌ Ablehnen", "callback_data": f"no:{app['user_id']}:{app['chat_id']}"},
-        ]]}
+        markup = None if auto else self.buttons(app)
+        self.drop_admin_msg(app)                # der Hinweis "Antworten stehen aus" weicht der Karte
         sent = self.send(int(group.admin_chat), app["card"], reply_markup=markup)
         log.info("Anfrage von %s (ID %s) für %s liegt bei den Admins",
                  app["tg_name"] or "?", app["user_id"], group.name)
@@ -687,8 +736,10 @@ class JoinBot:
         if not m:
             return answer("Unbekannter Knopf.")
         app = self.store.apps.get(f"{m.group(2)}:{m.group(3)}")
-        if not app or app["state"] != "review":
+        if not app:
             return answer("Diese Anfrage ist schon erledigt.", True)
+        if app["state"] not in ("review", "paused"):
+            return answer("Der Nutzer beantwortet gerade die Fragen.", True)
         group = self.group_by_key(app["group"])
         if str(msg.get("chat", {}).get("id")) != group.admin_chat:
             return answer("Das geht nur in der Admin-Gruppe.", True)
@@ -797,7 +848,7 @@ class JoinBot:
                 return
             state = {"asking": "beantwortet gerade die Fragen", "queued": "wartet",
                      "review": "wartet auf eure Entscheidung",
-                     "paused": "abgebrochen oder nicht geantwortet, kann mit /start neu beginnen"}
+                     "paused": "abgebrochen oder nicht geantwortet"}
             lines = []
             for a in apps:
                 g = self.group_by_key(a["group"])
@@ -831,6 +882,9 @@ class JoinBot:
                          "Schlägt die Erinnerung jetzt fehl, hat der Nutzer dem Bot nie "
                          "geantwortet.", app["tg_name"] or "?", app["user_id"],
                          group.name if group else "?")
+                hours = int(self.timeout // 3600)
+                self.notice(app, f"⚠️ Hat die Fragen seit {hours} Stunden nicht beantwortet. "
+                                 f"Ihr könnt trotzdem entscheiden.", decide=True)
                 self.send(app["user_chat_id"],
                           f"Die Fragen zu deiner Beitrittsanfrage für "
                           f"<b>{esc(group.name if group else '?')}</b> sind noch offen. "

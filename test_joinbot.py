@@ -34,6 +34,13 @@ class FakeApi:
     def sent(self, chat_id):
         return [p for m, p in self.calls if m == "sendMessage" and p["chat_id"] == chat_id]
 
+    def cards(self, chat_id=ADMIN):
+        """Karten mit Angaben, ohne die Hinweise 'Antworten stehen aus'."""
+        return [p for p in self.sent(chat_id) if p["text"].startswith("🆕")]
+
+    def notices(self, chat_id=ADMIN):
+        return [p for p in self.sent(chat_id) if p["text"].startswith("⏳")]
+
     def methods(self):
         return [m for m, _ in self.calls]
 
@@ -110,7 +117,7 @@ class FlowTest(Base):
         self.assertIn("FM-Funknetz", api.sent(42)[0]["text"])
         answer_all(bot)
 
-        card = api.sent(ADMIN)[0]
+        card = api.cards()[0]
         for part in ("Max", "DL1ABC", "Erfurt", "SvxLink", "73!", "Eigene Liste",
                      "Max Mustermann", "ID 2621234"):
             self.assertIn(part, card["text"])
@@ -120,7 +127,7 @@ class FlowTest(Base):
 
         click(bot, f"ok:42:{FUNKNETZ}")
         self.assertIn(("approveChatJoinRequest", {"chat_id": FUNKNETZ, "user_id": 42}), api.calls)
-        edit = [p for m, p in api.calls if m == "editMessageText"][0]
+        edit = [p for m, p in api.calls if m == "editMessageText"][-1]
         self.assertIn("Freigeschaltet", edit["text"])
         self.assertIn("@dj1jay", edit["text"])
         self.assertNotIn("reply_markup", edit)
@@ -140,7 +147,7 @@ class FlowTest(Base):
         bot, api = make_bot(self.tmp.name)          # RadioID offline
         join(bot)
         answer_all(bot, call="dl9zzz/p")
-        text = api.sent(ADMIN)[0]["text"]
+        text = api.cards()[0]["text"]
         self.assertIn("DL9ZZZ", text)
         self.assertEqual(text.count("❌"), 2)        # eigene Liste, BNetzA
         self.assertIn("❔ <b>RadioID:</b> nicht erreichbar", text)
@@ -149,7 +156,7 @@ class FlowTest(Base):
         bot, api = make_bot(self.tmp.name, radioid={})
         join(bot)
         answer_all(bot, call="OE1ABC")
-        self.assertIn("kein deutsches Rufzeichen", api.sent(ADMIN)[0]["text"])
+        self.assertIn("kein deutsches Rufzeichen", api.cards()[0]["text"])
 
     def test_invalid_call_is_asked_again(self):
         bot, api = make_bot(self.tmp.name)
@@ -164,7 +171,7 @@ class FlowTest(Base):
         say(bot, "kurz")
         self.assertIn("4/4", api.sent(42)[-1]["text"])
         say(bot, "Ich höre bisher nur mit und lerne für die Prüfung.")
-        self.assertIn("Kein Rufzeichen angegeben", api.sent(ADMIN)[0]["text"])
+        self.assertIn("Kein Rufzeichen angegeben", api.cards()[0]["text"])
 
     def test_no_call_can_be_forbidden(self):
         bot, api = make_bot(self.tmp.name, dialog__allow_no_call="no")
@@ -183,8 +190,8 @@ class FlowTest(Base):
         self.assertIn("SvxCube", api.sent(42)[0]["text"])       # wird neu befragt
         self.assertNotIn("approveChatJoinRequest", api.methods())
         answer_all(bot)
-        self.assertIn("Beitrittsanfrage SvxCube", api.sent(ADMIN)[0]["text"])
-        self.assertIn("reply_markup", api.sent(ADMIN)[0])
+        self.assertIn("Beitrittsanfrage SvxCube", api.cards()[0]["text"])
+        self.assertIn("reply_markup", api.cards()[0])
 
     def test_second_request_waits_for_first_dialog(self):
         bot, api = make_bot(self.tmp.name)
@@ -195,7 +202,7 @@ class FlowTest(Base):
         self.assertIn("SvxCube", api.sent(42)[-1]["text"])
         self.assertIn("1/4", api.sent(42)[-1]["text"])
         answer_all(bot)
-        self.assertEqual(len(api.sent(ADMIN)), 2)
+        self.assertEqual(len(api.cards()), 2)
 
     def test_unknown_group_ignored(self):
         bot, api = make_bot(self.tmp.name)
@@ -233,14 +240,14 @@ class FlowTest(Base):
         api.fail["approveChatJoinRequest"] = jb.TelegramError(400, "Bad Request: HIDE_REQUESTER_MISSING")
         click(bot, f"ok:42:{FUNKNETZ}")
         self.assertEqual(bot.store.apps, {})
-        self.assertIn("existiert nicht mehr", [p for m, p in api.calls if m == "editMessageText"][0]["text"])
+        self.assertIn("existiert nicht mehr", [p for m, p in api.calls if m == "editMessageText"][-1]["text"])
 
     def test_user_cannot_be_messaged(self):
         bot, api = make_bot(self.tmp.name)
         api.blocked.add(42)
         join(bot)
-        self.assertIn("nicht angeschrieben", api.sent(ADMIN)[0]["text"])
-        self.assertIn("reply_markup", api.sent(ADMIN)[0])
+        self.assertIn("nicht angeschrieben", api.cards()[0]["text"])
+        self.assertIn("reply_markup", api.cards()[0])
 
     def test_cancel_keeps_request_and_can_restart(self):
         bot, api = make_bot(self.tmp.name)
@@ -265,7 +272,7 @@ class FlowTest(Base):
         say(bot, "/start")
         answer_all(bot)
         answer_all(bot)
-        self.assertEqual(len(api.sent(ADMIN)), 2)
+        self.assertEqual(len(api.cards()), 2)
 
     def test_new_request_after_cancel_starts_fresh(self):
         bot, api = make_bot(self.tmp.name)
@@ -289,6 +296,41 @@ class FlowTest(Base):
         bot.tick()                                   # die Frist beginnt neu
         self.assertEqual(bot.store.apps[f"42:{FUNKNETZ}"]["state"], "asking")
 
+    def test_admins_see_request_before_answers(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot)
+        note = api.notices()[0]
+        self.assertIn("FM-Funknetz", note["text"])
+        self.assertIn("stehen noch aus", note["text"])
+        self.assertNotIn("reply_markup", note)
+        click(bot, f"ok:42:{FUNKNETZ}")              # solange gefragt wird, kein Knopf
+        self.assertNotIn("approveChatJoinRequest", api.methods())
+        answer_all(bot)
+        self.assertIn("deleteMessage", api.methods())  # Hinweis weicht der Karte
+        self.assertEqual(len(api.cards()), 1)
+
+    def test_admins_can_decide_after_timeout(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot)
+        bot.clock += 25 * 3600
+        bot.tick()
+        edit = [p for m, p in api.calls if m == "editMessageText"][-1]
+        self.assertIn("seit 24 Stunden nicht beantwortet", edit["text"])
+        self.assertEqual(len(edit["reply_markup"]["inline_keyboard"][0]), 2)
+        click(bot, f"no:42:{FUNKNETZ}")
+        self.assertIn("declineChatJoinRequest", api.methods())
+        self.assertEqual(bot.store.apps, {})
+        self.assertIn("Abgelehnt", [p for m, p in api.calls if m == "editMessageText"][-1]["text"])
+
+    def test_admins_can_decide_after_cancel(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot)
+        say(bot, "/abbrechen")
+        edit = [p for m, p in api.calls if m == "editMessageText"][-1]
+        self.assertIn("abgebrochen", edit["text"])
+        click(bot, f"ok:42:{FUNKNETZ}")
+        self.assertIn("approveChatJoinRequest", api.methods())
+
     def test_review_does_not_time_out(self):
         bot, api = make_bot(self.tmp.name)
         join(bot)
@@ -304,11 +346,11 @@ class FlowTest(Base):
         click(bot, f"ok:42:{FUNKNETZ}")
         join(bot, user_id=43)
         answer_all(bot, user_id=43)
-        self.assertIn("anderen Telegram-Konto verwendet (ID 42)", api.sent(ADMIN)[-1]["text"])
+        self.assertIn("anderen Telegram-Konto verwendet (ID 42)", api.cards()[-1]["text"])
         click(bot, f"no:43:{FUNKNETZ}")
         join(bot, user_id=43)
         answer_all(bot, user_id=43)
-        self.assertIn("schon einmal abgelehnt", api.sent(ADMIN)[-1]["text"])
+        self.assertIn("schon einmal abgelehnt", api.cards()[-1]["text"])
 
     def test_auto_approve_only_from_own_list(self):
         bot, api = make_bot(self.tmp.name)
@@ -316,12 +358,12 @@ class FlowTest(Base):
         join(bot)
         answer_all(bot)
         self.assertIn("approveChatJoinRequest", api.methods())
-        self.assertNotIn("reply_markup", api.sent(ADMIN)[0])
+        self.assertNotIn("reply_markup", api.cards()[0])
         api.calls.clear()
         join(bot, user_id=50)
         answer_all(bot, user_id=50, call="DL9ZZZ")          # nicht in der eigenen Liste
         self.assertNotIn("approveChatJoinRequest", api.methods())
-        self.assertIn("reply_markup", api.sent(ADMIN)[0])
+        self.assertIn("reply_markup", api.cards()[0])
 
     def test_manual_decision_in_telegram_closes_request(self):
         bot, api = make_bot(self.tmp.name)
@@ -346,7 +388,7 @@ class FlowTest(Base):
         join(bot)
         for text in ("<b>Max</b>", "DL1ABC", "A&B", "Ich bin <i>neu</i> hier."):
             say(bot, text)
-        text = api.sent(ADMIN)[0]["text"]
+        text = api.cards()[0]["text"]
         self.assertIn("&lt;b&gt;Max&lt;/b&gt;", text)
         self.assertIn("A&amp;B", text)
 
@@ -357,7 +399,7 @@ class FlowTest(Base):
         for cmd in ("/id", "/offen", "/status"):
             bot.handle_update({"message": {"chat": {"id": ADMIN, "type": "supergroup"},
                                            "from": {"id": 7}, "text": cmd}})
-        texts = [p["text"] for p in api.sent(ADMIN)[1:]]
+        texts = [p["text"] for p in api.sent(ADMIN)[2:]]
         self.assertIn(str(ADMIN), texts[0])
         self.assertIn("DL1ABC", texts[1])
         self.assertIn("BNetzA: 2 Rufzeichen", texts[2])
