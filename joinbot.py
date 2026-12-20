@@ -467,6 +467,8 @@ class JoinBot:
             "created": self.now(),
         }
         self.store.apps[key] = app
+        log.info("Beitrittsanfrage von %s (ID %s) für %s",
+                 app["tg_name"] or "?", user["id"], group.name)
         busy = [a for a in self.user_apps(user["id"], "asking") if a is not app]
         if busy:
             other = self.group_by_key(busy[0]["group"])
@@ -489,6 +491,8 @@ class JoinBot:
             f"antworte einfach hier im Chat. Mit /abbrechen kannst du jederzeit aufhören.\n\n"
             + self.question(0))
         if sent is None:
+            log.warning("Begrüßung an %s nicht zustellbar, die Anfrage für %s geht ohne Angaben "
+                        "an die Admins", app["user_id"], group.name)
             app["answers"] = {}
             self.to_review(app, note="⚠️ Der Nutzer konnte nicht angeschrieben werden, "
                                      "es gibt keine Angaben.")
@@ -657,6 +661,8 @@ class JoinBot:
             {"text": "❌ Ablehnen", "callback_data": f"no:{app['user_id']}:{app['chat_id']}"},
         ]]}
         sent = self.send(int(group.admin_chat), app["card"], reply_markup=markup)
+        log.info("Anfrage von %s (ID %s) für %s liegt bei den Admins",
+                 app["tg_name"] or "?", app["user_id"], group.name)
         if sent:
             app["admin_msg"] = [sent["chat"]["id"] if "chat" in sent else int(group.admin_chat),
                                 sent["message_id"]]
@@ -735,6 +741,8 @@ class JoinBot:
                         f"nicht angenommen.")
             self.send(app["user_chat_id"], text)
 
+        log.info("%s (ID %s) für %s: %s durch %s", app["tg_name"] or "?", app["user_id"],
+                 group.name if group else "?", "freigeschaltet" if approve else "abgelehnt", by)
         hist = self.store.history.setdefault(str(app["chat_id"]), [])
         hist.append({"user_id": app["user_id"], "call": app["answers"].get("rufzeichen", ""),
                      "decision": "approved" if approve else "declined", "by": by,
@@ -819,6 +827,10 @@ class JoinBot:
             if app["state"] == "asking" and now - app.get("started", app["created"]) > self.timeout:
                 group = self.group_by_key(app["group"])
                 app["state"] = "paused"
+                log.info("%s (ID %s) hat die Fragen für %s nicht beantwortet, die Anfrage ruht. "
+                         "Schlägt die Erinnerung jetzt fehl, hat der Nutzer dem Bot nie "
+                         "geantwortet.", app["tg_name"] or "?", app["user_id"],
+                         group.name if group else "?")
                 self.send(app["user_chat_id"],
                           f"Die Fragen zu deiner Beitrittsanfrage für "
                           f"<b>{esc(group.name if group else '?')}</b> sind noch offen. "
@@ -910,15 +922,23 @@ def main(argv: List[str]) -> int:
     bot.tick()
 
     offset = None
+    failures = 0
     while running:
         try:
             updates = bot.api.call("getUpdates", _timeout=40, timeout=25, offset=offset,
                                    allowed_updates=ALLOWED_UPDATES)
         except (TelegramError, OSError) as e:
+            # Einzelne Abbrüche der Verbindung zu Telegram sind normal und werden
+            # sofort neu versucht. Gemeldet wird erst, wenn es mehrfach hintereinander klemmt.
+            failures += 1
             if running:
-                log.warning("getUpdates: %s", e)
-                time.sleep(5)
+                if failures == 3:
+                    log.warning("Telegram seit %d Versuchen nicht erreichbar: %s", failures, e)
+                time.sleep(2 if failures < 3 else 10)
             continue
+        if failures >= 3:
+            log.info("Telegram wieder erreichbar")
+        failures = 0
         for upd in updates:
             offset = upd["update_id"] + 1
             try:
