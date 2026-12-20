@@ -49,6 +49,7 @@ DEFAULTS = {
     "dialog": {
         "timeout_hours": "24",
         "allow_no_call": "yes",
+        "require_username": "yes",
         "about_min_chars": "10",
     },
     "check": {
@@ -386,6 +387,7 @@ class JoinBot:
         self.timeout = cfg.getfloat("dialog", "timeout_hours") * 3600
         self.allow_no_call = cfg.getboolean("dialog", "allow_no_call")
         self.about_min = cfg.getint("dialog", "about_min_chars")
+        self.require_username = cfg.getboolean("dialog", "require_username")
         self.username = ""
 
     # ---------- Hilfen ----------
@@ -517,6 +519,10 @@ class JoinBot:
         self.store.apps[key] = app
         log.info("Beitrittsanfrage von %s (ID %s) für %s",
                  app["tg_name"] or "?", user["id"], group.name)
+        if self.require_username and not app["username"]:
+            self.ask_for_username(app)
+            self.store.save()
+            return
         busy = [a for a in self.user_apps(user["id"], "asking") if a is not app]
         if busy:
             other = self.group_by_key(busy[0]["group"])
@@ -529,6 +535,28 @@ class JoinBot:
         if app["state"] != "review":
             self.notice(app, "Der Bot hat die Fragen gestellt, die Antworten stehen noch aus.")
         self.store.save()
+
+    def ask_for_username(self, app: dict) -> None:
+        """Ohne @Benutzername gibt es keine Fragen. Die Anfrage bleibt bei Telegram
+        bestehen (nach einer Ablehnung wäre keine neue möglich) und ruht im Bot."""
+        group = self.group_by_key(app["group"])
+        app["state"] = "paused"
+        sent = self.send(
+            app["user_chat_id"],
+            f"Hallo {esc(app['first_name'])}! 👋\n"
+            f"Du möchtest der Gruppe <b>{esc(group.name)}</b> beitreten. Nach unseren "
+            f"Richtlinien brauchst du dafür einen Telegram-Benutzernamen (@name), und der fehlt "
+            f"bei dir noch.\n\n"
+            f"Du legst ihn in Telegram unter <b>Einstellungen → Benutzername</b> an. Schreib "
+            f"danach hier /start, dann geht es mit ein paar kurzen Fragen weiter. Eine neue "
+            f"Beitrittsanfrage brauchst du nicht zu stellen.")
+        log.info("%s (ID %s) hat keinen @Benutzernamen, die Anfrage für %s ruht",
+                 app["tg_name"] or "?", app["user_id"], group.name)
+        status = ("⚠️ Kein @Benutzername. Der Nutzer wurde gebeten, einen anzulegen und sich "
+                  "dann mit /start zu melden.")
+        if sent is None:
+            status = "⚠️ Kein @Benutzername, und der Nutzer konnte nicht angeschrieben werden."
+        self.notice(app, status + " Ihr könnt auch gleich entscheiden.", decide=True)
 
     def start_dialog(self, app: dict) -> None:
         group = self.group_by_key(app["group"])
@@ -580,7 +608,14 @@ class JoinBot:
 
         paused = self.user_apps(user_id, "paused")
         if not asking and paused:
-            if cmd == "/start":
+            username = msg["from"].get("username", "")
+            for app in paused:
+                app["username"] = username
+            if self.require_username and not username:
+                self.send(chat_id, "Du hast noch keinen Telegram-Benutzernamen (@name). Lege ihn "
+                                   "unter <b>Einstellungen → Benutzername</b> an und schreib "
+                                   "danach hier /start.")
+            elif cmd == "/start":
                 for app in paused[1:]:
                     app["state"] = "queued"
                 self.start_dialog(paused[0])

@@ -20,6 +20,10 @@ timeout_hours = 24
 # "kein" als Antwort auf die Rufzeichen-Frage zulassen (SWLs, Prüflinge).
 # Die Anfrage geht dann mit Warnhinweis an die Admins.
 allow_no_call = yes
+# Nur Nutzer mit Telegram-Benutzernamen (@name) zulassen. Wer keinen hat,
+# bekommt statt der Fragen den Hinweis, einen anzulegen und sich dann mit
+# /start zu melden. Abgelehnt wird er dabei nicht.
+require_username = yes
 # Mindestlänge der Antwort auf "Erzähl uns etwas über dich"
 about_min_chars = 10
 

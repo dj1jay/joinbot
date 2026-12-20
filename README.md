@@ -40,6 +40,9 @@ der Karte steht danach, wer wann entschieden hat.
 - Die Admin-Gruppe erfährt sofort von jeder Anfrage, auch bevor die Fragen
   beantwortet sind. Antwortet jemand 24 Stunden nicht oder bricht ab, bekommt
   der Hinweis die Knöpfe, und ihr könnt ohne Angaben entscheiden.
+- Wer keinen Telegram-Benutzernamen (@name) hat, bekommt statt der Fragen den
+  Hinweis, einen anzulegen und sich dann mit `/start` zu melden
+  (`require_username`, abschaltbar).
 - Abgelehnt wird nur durch einen Admin. Wer mit `/abbrechen` aufhört oder
   24 Stunden nicht antwortet, kann die Fragen jederzeit mit `/start` neu
   beginnen. (Nach einer Ablehnung lässt Telegram keine neue Anfrage zu.)

@@ -78,16 +78,22 @@ def make_bot(tmp, radioid=None, **overrides):
     return bot, api
 
 
-def join(bot, user_id=42, chat_id=FUNKNETZ, username="fm_fune_dl", first="Max"):
+def join(bot, user_id=42, chat_id=FUNKNETZ, username="fm_fune_dl", first="Max", tg_user="maxfunk"):
+    sender = {"id": user_id, "first_name": first}
+    if tg_user:
+        sender["username"] = tg_user
     bot.handle_update({"chat_join_request": {
         "chat": {"id": chat_id, "username": username, "type": "supergroup"},
-        "from": {"id": user_id, "first_name": first, "username": "maxfunk"},
+        "from": sender,
         "user_chat_id": user_id, "bio": "73!"}})
 
 
-def say(bot, text, user_id=42):
+def say(bot, text, user_id=42, tg_user="maxfunk"):
+    sender = {"id": user_id}
+    if tg_user:
+        sender["username"] = tg_user
     bot.handle_update({"message": {"chat": {"id": user_id, "type": "private"},
-                                   "from": {"id": user_id}, "text": text}})
+                                   "from": sender, "text": text}})
 
 
 def answer_all(bot, user_id=42, call="DL1ABC"):
@@ -330,6 +336,33 @@ class FlowTest(Base):
         self.assertIn("abgebrochen", edit["text"])
         click(bot, f"ok:42:{FUNKNETZ}")
         self.assertIn("approveChatJoinRequest", api.methods())
+
+    def test_missing_username_is_sent_back(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot, tg_user="")
+        self.assertIn("Benutzernamen", api.sent(42)[0]["text"])
+        self.assertNotIn("1/4", api.sent(42)[0]["text"])
+        self.assertNotIn("declineChatJoinRequest", api.methods())
+        note = api.notices()[0]
+        self.assertIn("Kein @Benutzername", note["text"])
+        self.assertIn("reply_markup", note)
+        say(bot, "/start", tg_user="")               # immer noch keiner
+        self.assertIn("noch keinen", api.sent(42)[-1]["text"])
+        say(bot, "/start", tg_user="neuername")
+        self.assertIn("1/4", api.sent(42)[-1]["text"])
+        answer_all(bot)
+        self.assertIn("@neuername", api.cards()[0]["text"])
+
+    def test_missing_username_can_be_allowed(self):
+        bot, api = make_bot(self.tmp.name, dialog__require_username="no")
+        join(bot, tg_user="")
+        self.assertIn("1/4", api.sent(42)[0]["text"])
+
+    def test_admin_can_decline_missing_username(self):
+        bot, api = make_bot(self.tmp.name)
+        join(bot, tg_user="")
+        click(bot, f"no:42:{FUNKNETZ}")
+        self.assertIn("declineChatJoinRequest", api.methods())
 
     def test_review_does_not_time_out(self):
         bot, api = make_bot(self.tmp.name)
